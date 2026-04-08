@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Monitoramento de Custos 2026</title>
+
+<!-- ╔══════════════════════════════════════════════════════╗
+     ║  CONFIGURAÇÃO SharePoint — edite apenas este bloco  ║
+     ╚══════════════════════════════════════════════════════╝ -->
+<script>
+const CONFIG = {
+  clientId:  "COLE_SEU_CLIENT_ID_AQUI",
+  tenantId:  "COLE_SEU_TENANT_ID_AQUI",
+  siteUrl:   "https://SUAEMPRESA.sharepoint.com/sites/SEUSITE",
+  listName:  "MonitoramentoCustos"
+};
+</script>
+
+<script src="https://unpkg.com/@azure/msal-browser@3.10.0/lib/msal-browser.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#F3F2EF;color:#2C2C2A;font-size:13px;min-height:100vh}
+.page{max-width:1800px;margin:0 auto;padding:20px}
+
+/* header */
+.header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px}
+.header h1{font-size:18px;font-weight:600}
+.header-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* metrics */
+.metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.mc{background:#fff;border:0.5px solid rgba(0,0,0,0.12);border-radius:10px;padding:12px 14px}
+.mc-lbl{font-size:10px;color:#5F5E5A;margin-bottom:3px}
+.mc-val{font-size:16px;font-weight:600;color:#2C2C2A}
+.mc-sub{font-size:10px;color:#888780;margin-top:2px}
+
+/* save bar */
+.save-bar{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding:10px 14px;background:#fff;border:0.5px solid rgba(0,0,0,0.12);border-radius:10px;flex-wrap:wrap}
+.btn-save{background:#1D9E75;color:#fff;border:none;border-radius:7px;padding:8px 20px;font-size:13px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:6px}
+.btn-save:hover{background:#178a64}
+.btn-save.saving{background:#BA7517}
+.save-msg{font-size:11px;color:#5F5E5A}
+.save-time{font-size:10px;color:#888780;margin-left:4px}
+.btn-sp{background:#0078D4;color:#fff;border:none;border-radius:7px;padding:8px 16px;font-size:12px;font-weight:500;cursor:pointer}
+.btn-sp:hover{background:#106ebe}
+.btn-sp.connected{background:#1D9E75}
+#statusDot{width:8px;height:8px;border-radius:50%;background:#888780;flex-shrink:0}
+#statusDot.ok{background:#1D9E75}
+#statusDot.err{background:#E24B4A}
+#statusDot.loading{background:#BA7517;animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+
+/* action bar */
+.action-bar{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center}
+.btn{border:0.5px solid rgba(0,0,0,0.22);border-radius:7px;background:#fff;color:#2C2C2A;padding:6px 14px;font-size:12px;font-weight:500;cursor:pointer}
+.btn:hover{background:#F1EFE8}
+
+/* table */
+.tbl-card{background:#fff;border:0.5px solid rgba(0,0,0,0.12);border-radius:10px;overflow:hidden;margin-bottom:14px}
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:2000px}
+th,td{padding:5px 5px;white-space:nowrap}
+th{background:#F7F6F3;font-weight:500;font-size:10px;color:#5F5E5A;border-bottom:0.5px solid rgba(0,0,0,0.1);text-align:right}
+th.stk{position:sticky;left:0;z-index:3;background:#F7F6F3;text-align:left;padding-left:8px}
+td{text-align:right;border-bottom:0.5px solid rgba(0,0,0,0.07);color:#2C2C2A;vertical-align:middle}
+td.stk{position:sticky;left:0;z-index:1;background:#fff;padding-left:8px;font-weight:500;font-size:11px}
+tbody tr{cursor:pointer}
+tbody tr:hover td{background:#F7F6F3!important}
+tbody tr.sel td{background:rgba(55,138,221,0.07)!important}
+tbody tr:last-child td{border-bottom:none}
+.sep{border-left:0.5px solid rgba(0,0,0,0.1)!important}
+.comp{font-family:'SF Mono','Consolas',monospace;font-size:10px;color:#5F5E5A}
+
+/* inputs */
+.ni{width:72px;border:0.5px solid rgba(0,0,0,0.15);border-radius:4px;padding:3px 4px;font-size:11px;text-align:right;background:#fff;color:#2C2C2A;font-family:inherit}
+.ni.wide{width:90px}
+.ni.nm{width:160px;text-align:left}
+.ni.proc{width:140px;text-align:left;font-size:10px}
+.ni.ativ{width:180px;text-align:left;font-size:10px}
+.ni.has-val{background:rgba(55,138,221,0.06);border-color:rgba(55,138,221,0.4)}
+.ni:focus{outline:none;border-color:#378ADD}
+.ni.changed{border-color:#BA7517;background:rgba(186,117,23,0.05)}
+
+/* badges */
+.badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:10px;font-weight:500}
+.b-ok{background:#EAF3DE;color:#27500A}
+.b-warn{background:#FAEEDA;color:#633806}
+.b-bad{background:#FCEBEB;color:#791F1F}
+.b-none{background:#F1EFE8;color:#888780}
+
+.xbtn{border:0.5px solid rgba(0,0,0,0.15);border-radius:3px;background:transparent;color:#888780;padding:2px 6px;cursor:pointer;font-size:10px}
+.xbtn:hover{color:#E24B4A;border-color:#E24B4A}
+
+/* chart panel */
+.cp{background:#fff;border:0.5px solid rgba(0,0,0,0.12);border-radius:10px;padding:18px 18px 14px;display:none}
+.cp-hdr{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px}
+.cp-title{font-size:15px;font-weight:600}
+.cp-sub{font-size:11px;color:#5F5E5A;margin-top:2px}
+.cp-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.cs{background:#F7F6F3;border-radius:7px;padding:8px 10px}
+.cs-lbl{font-size:10px;color:#5F5E5A}
+.cs-val{font-size:13px;font-weight:600;margin-top:2px}
+.leg{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:8px;font-size:10px;color:#5F5E5A}
+.li{display:flex;align-items:center;gap:4px}
+.ld{width:12px;height:3px;border-radius:1px}
+.ldb{width:12px;height:10px;border-radius:2px}
+.close-btn{border:0.5px solid rgba(0,0,0,0.15);border-radius:4px;background:transparent;color:#5F5E5A;padding:3px 12px;cursor:pointer;font-size:11px}
+.close-btn:hover{background:#F1EFE8}
+
+/* toast */
+#toast{position:fixed;bottom:24px;right:24px;background:#2C2C2A;color:#fff;padding:10px 18px;border-radius:8px;font-size:12px;transform:translateY(80px);opacity:0;transition:.3s;z-index:999;max-width:320px}
+#toast.show{transform:translateY(0);opacity:1}
+#toast.success{background:#0F6E56}
+#toast.error{background:#A32D2D}
+
+/* unsaved indicator */
+.unsaved-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#BA7517;margin-left:4px;vertical-align:middle}
+
+/* cfg overlay */
+#cfgOverlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:900;align-items:center;justify-content:center}
+#cfgOverlay.open{display:flex}
+.cfg-box{background:#fff;border-radius:12px;padding:28px;width:100%;max-width:500px}
+.cfg-box h3{font-size:15px;font-weight:600;margin-bottom:4px}
+.cfg-box p{font-size:11px;color:#5F5E5A;margin-bottom:18px}
+.cfg-row{margin-bottom:10px}
+.cfg-row label{font-size:11px;font-weight:500;display:block;margin-bottom:3px}
+.cfg-row input{width:100%;border:0.5px solid rgba(0,0,0,0.22);border-radius:7px;padding:7px 10px;font-size:12px;color:#2C2C2A}
+.cfg-row input:focus{outline:none;border-color:#0078D4}
+.cfg-btns{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+
+@media(max-width:700px){.metrics{grid-template-columns:1fr 1fr}.cp-stats{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- HEADER -->
+  <div class="header">
+    <div>
+      <h1>Monitoramento de Custos 2026 <span id="unsavedDot" class="unsaved-dot" style="display:none" title="Há alterações não salvas"></span></h1>
+      <div style="font-size:11px;color:#888780;margin-top:2px">Clique em uma linha para ver o gráfico de tendência</div>
+    </div>
+    <div class="header-right">
+      <span id="statusDot"></span><span id="statusTxt" style="font-size:11px;color:#5F5E5A">Modo offline</span>
+      <button class="btn" onclick="openCfg()">SharePoint</button>
+      <button class="btn" onclick="if(spConnected)signOut()">Sair</button>
+    </div>
+  </div>
+
+  <!-- SAVE BAR -->
+  <div class="save-bar">
+    <button class="btn-save" id="btnSave" onclick="saveData()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+      Salvar
+    </button>
+    <div>
+      <div class="save-msg" id="saveMsg">Dados carregados da memória local</div>
+      <div class="save-time" id="saveTime"></div>
+    </div>
+    <div style="flex:1"></div>
+    <button class="btn-sp" id="btnSP" onclick="toggleSP()">Conectar ao SharePoint</button>
+  </div>
+
+  <!-- METRICS -->
+  <div class="metrics" id="metrics"></div>
+
+  <!-- ACTIONS -->
+  <div class="action-bar">
+    <button class="btn" onclick="addRow()">+ Adicionar linha</button>
+    <button class="btn" onclick="expandAll()">Expandir tudo</button>
+    <button class="btn" onclick="collapseGroups()">Recolher</button>
+    <input type="text" class="ni" style="width:200px;text-align:left" placeholder="Buscar objeto..." oninput="filterRows(this.value)">
+  </div>
+
+  <!-- TABLE -->
+  <div class="tbl-card">
+    <div class="tbl-wrap">
+      <table>
+        <thead id="thead"></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- CHART -->
+  <div class="cp" id="cp">
+    <div class="cp-hdr">
+      <div><div class="cp-title" id="cp-title"></div><div class="cp-sub" id="cp-sub"></div></div>
+      <button class="close-btn" onclick="closeChart()">fechar</button>
+    </div>
+    <div class="cp-stats" id="cp-stats"></div>
+    <div class="leg">
+      <span class="li"><span class="ldb" style="background:#378ADD"></span>Realizado 2026</span>
+      <span class="li"><span class="ldb" style="background:rgba(55,138,221,0.32);border:1px dashed rgba(55,138,221,0.6)"></span>Projetado</span>
+      <span class="li"><span class="ld" style="border-top:2px dashed #888780"></span>Média 2025</span>
+      <span class="li"><span class="ld" style="border-top:2px dashed #1D9E75"></span>Meta mensal</span>
+    </div>
+    <div style="position:relative;height:280px"><canvas id="trendChart"></canvas></div>
+  </div>
+</div>
+
+<!-- CONFIG OVERLAY -->
+<div id="cfgOverlay">
+  <div class="cfg-box">
+    <h3>Conexão com SharePoint</h3>
+    <p>Preencha os dados do Azure AD para salvar e sincronizar com o SharePoint.</p>
+    <div class="cfg-row"><label>Client ID (Azure AD)</label><input id="cfg-clientId" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></div>
+    <div class="cfg-row"><label>Tenant ID (Azure AD)</label><input id="cfg-tenantId" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></div>
+    <div class="cfg-row"><label>URL do site SharePoint</label><input id="cfg-siteUrl" placeholder="https://empresa.sharepoint.com/sites/financeiro"></div>
+    <div class="cfg-row"><label>Nome da lista SharePoint</label><input id="cfg-listName" value="MonitoramentoCustos"></div>
+    <div style="font-size:11px;color:#888780;margin-top:6px">Sem SharePoint configurado, os dados ficam salvos localmente no navegador.</div>
+    <div class="cfg-btns">
+      <button class="btn" onclick="closeCfg()">Cancelar</button>
+      <button class="btn-save" style="padding:7px 16px" onclick="saveCfgAndConnect()">Salvar e conectar</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+// ── DADOS INICIAIS (CSV importado) ────────────────────────────────────────────
+const SEED = [
+  {name:'ACDF COMUNICAÇÃO',proc:'54000.001039/2026-11',ativ:'Serviços gráficos',e:140844.10,t:0,m:[3890,8197,0,null,null,null,null,null,null,null,null,null]},
+  {name:'A TARDE SERVIÇOS E NEGÓCIOS',proc:'',ativ:'Assinatura do jornal',e:2436,t:1218,m:[null,null,0,null,null,null,null,null,null,null,null,null]},
+  {name:'JORNAL CORREIO DA BAHIA',proc:'',ativ:'Assinatura do jornal',e:592,t:296,m:[null,null,0,null,null,null,null,null,null,null,null,null]},
+  {name:'COELBA (total)',proc:'54000.002079/2026-80',ativ:'Energia elétrica',e:407918.82,t:0,m:[31828.86,28948.79,0,null,null,null,null,null,null,null,null,null]},
+  {name:'COELBA - ITABUNA',proc:'54000.004766/2026-30',ativ:'Energia elétrica',e:0,t:0,m:[2099.41,2197.90,0,null,null,null,null,null,null,null,null,null]},
+  {name:'COELBA - BOM JESUS DA LAPA',proc:'54000.003530/2026-86',ativ:'Energia elétrica',e:0,t:0,m:[1503.27,1219.42,0,null,null,null,null,null,null,null,null,null]},
+  {name:'CORREIOS',proc:'54000.002062/2026-22',ativ:'Serviço de malote',e:37989.57,t:0,m:[1799.78,4084.75,0,null,null,null,null,null,null,null,null,null]},
+  {name:'CREA',proc:'54000.002025/2026-14',ativ:'Responsabilidade técnica',e:1751.51,t:13701.70,m:[null,325.17,867.12,null,null,null,null,null,null,null,null,null]},
+  {name:'CRT/BA',proc:'54000.002060/2026-33',ativ:'Termo de Responsabilidade Técnica',e:389.34,t:0,m:[0,68.17,68.17,null,null,null,null,null,null,null,null,null]},
+  {name:'CRS - INSTALAÇÕES',proc:'54000.002058/2026-64',ativ:'Equipamentos de combate a incêndio',e:27403.40,t:0,m:[0,0,0,null,null,null,null,null,null,null,null,null]},
+  {name:'ENGEMUT',proc:'54000.002039/2026-38',ativ:'Manutenção de ar condicionado',e:103035.42,t:4121.42,m:[4750,4750,4750,null,null,null,null,null,null,null,null,null]},
+  {name:'EGBA',proc:'54000.002031/2026-71',ativ:'Publicação no D.O.',e:5438.77,t:5438.77,m:[0,0,5000,null,null,null,null,null,null,null,null,null]},
+  {name:'ELF SERVIÇOS',proc:'54000.002059/2026-17',ativ:'Manutenção da subestação',e:15000,t:0,m:[0,0,0,null,null,null,null,null,null,null,null,null]},
+  {name:'ELOS',proc:'54000.002028/2026-58',ativ:'Manutenção dos elevadores',e:19810.67,t:0,m:[750,750,750,null,null,null,null,null,null,null,null,null]},
+  {name:'EMASA – ITABUNA',proc:'54000.002040/2026-62',ativ:'Fornecimento de água - Itabuna',e:4531.01,t:0,m:[419.21,414.83,414.83,null,null,null,null,null,null,null,null,null]},
+  {name:'EMBASA',proc:'54000.002084/2026-92',ativ:'Fornecimento de água - SEDE',e:279878.82,t:39878.82,m:[28946.15,14689.15,16898.14,null,null,null,null,null,null,null,null,null]},
+  {name:'FS SERVIÇOS DE OBRAS',proc:'54000.002056/2026-75',ativ:'Manutenção predial',e:633410.91,t:0,m:[75000,57000,115000,null,null,null,null,null,null,null,null,null]},
+  {name:'GESTEIRA',proc:'54000.002092/2026-39',ativ:'Manutenção veicular',e:512250.64,t:40490.03,m:[0,45936.40,7421.63,null,null,null,null,null,null,null,null,null]},
+  {name:'GOLDEN SOLUÇÕES & ENTRETENIMENTO',proc:'54000.002143/2026-22',ativ:'Execuções de eventos',e:40225.20,t:0,m:[0,838215.50,0,null,null,null,null,null,null,null,null,null]},
+  {name:'GENTE SEGURADORA S.A.',proc:'',ativ:'Seguro predial',e:7007.44,t:0,m:[0,0,0,null,null,null,null,null,null,null,null,null]},
+  {name:'J2 - TELEINFORMÁTICA',proc:'54000.002095/2026-72',ativ:'Manutenção da central telefônica',e:11288,t:0,m:[649,649,649,null,null,null,null,null,null,null,null,null]},
+  {name:'OI - U.A.OESTE',proc:'54000.002138/2026-10',ativ:'Telefonia fixa BJL',e:4252.53,t:0,m:[537.28,358.42,366.75,null,null,null,null,null,null,null,null,null]},
+  {name:'SAAE - BOM JESUS DA LAPA',proc:'54000.002114/2026-61',ativ:'Fornecimento de água - BJL',e:824.01,t:0,m:[65.25,75.84,71.82,null,null,null,null,null,null,null,null,null]},
+  {name:'SHOW PRESTADORA (FINALIZADO)',proc:'54000.002115/2026-13',ativ:'Rastreamento das viaturas',e:10659.24,t:10659.24,m:[857.64,857.64,0,null,null,null,null,null,null,null,null,null]},
+  {name:'SUPRIMENTO',proc:'54000.018972/2026-27',ativ:'Despesas administrativas',e:0,t:0,m:[0,0,17000,null,null,null,null,null,null,null,null,null]},
+  {name:'JUROS E MULTA - RETENÇÕES',proc:'Ver ND 37',ativ:'',e:0,t:0,m:[0,15674.65,5155.22,null,null,null,null,null,null,null,null,null]},
+  {name:'TC MONITORAMENTO',proc:'54000.002116/2026-50',ativ:'Monitoramento eletrônico',e:193999.92,t:7759.99,m:[18533.39,18533.39,54491.83,null,null,null,null,null,null,null,null,null]},
+  {name:'TIM S.A. (FINALIZADO)',proc:'54000.002119/2026-93',ativ:'Internet móvel',e:13338.39,t:0,m:[1072.44,1078.54,1300,null,null,null,null,null,null,null,null,null]},
+  {name:'TEODORO DE JESUS SANTANA',proc:'54000.002132/2026-42',ativ:'Chaveiro',e:4643,t:0,m:[0,0,0,null,null,null,null,null,null,null,null,null]},
+  {name:'UNA COMUNICAÇÃO',proc:'54000.002124/2026-04',ativ:'Execuções de eventos',e:0,t:0,m:[null,null,5000,12000,null,null,null,null,null,null,null,null]},
+  {name:'VIVO (TELEFÔNICA)',proc:'54000.002128/2026-84',ativ:'Telefonia fixa SSA e Itabuna',e:24916.73,t:0,m:[2217.38,2116.09,null,null,null,null,null,null,null,null,null,null]},
+  {name:'BRASPE',proc:'54000.002004/2026-07',ativ:'Motoristas Diárias + serviço',e:1620641.71,t:149651.34,m:[82960.02,99930.78,144503.08,null,null,null,null,null,null,null,null,null]},
+  {name:'ERICOSTA',proc:'54000.002054/2026-86',ativ:'Serviço + extras',e:904349.21,t:54349.21,m:[73382.95,94382.95,null,null,null,null,null,null,null,null,null,null]},
+  {name:'LIMPSERV',proc:'54000.002099/2026-51',ativ:'Apoio Administrativo',e:5064702.13,t:14268,m:[434725.76,434725.76,525084.32,null,null,null,null,null,null,null,null,null]},
+  {name:'MEGHA SERVICE',proc:'54000.002102/2026-36',ativ:'Copeiragem',e:172266,t:57647.78,m:[14355.50,14355.50,0,null,null,null,null,null,null,null,null,null]},
+  {name:'REI - VIGILÂNCIA',proc:'54000.002144/2026-77',ativ:'Vigilância',e:698303.45,t:18580.92,m:[81510.96,81510.96,0,null,null,null,null,null,null,null,null,null]},
+  {name:'Vigilância armada',proc:'',ativ:'Vigilância',e:163021.92,t:6520.88,m:[0,0,0,null,null,null,null,null,null,null,null,null]},
+  {name:'ADEMAR BARBOSA',proc:'',ativ:'Aluguel BJL',e:54000,t:0,m:[4500,4500,4500,null,null,null,null,null,null,null,null,null]},
+  {name:'EMPRESA BRASIL DE COMUNICAÇÃO',proc:'',ativ:'Publicação em jornais de grande circulação',e:11908.21,t:0,m:[0,0,0,null,null,null,null,null,null,null,null,null]},
+  {name:'MONEY TURISMO',proc:'',ativ:'Passagens aéreas',e:81372.28,t:0,m:[0,0,47009.06,null,null,null,null,null,null,null,null,null]},
+  {name:'TELECOMUNICAÇÕES BRASÍLIA - BJL',proc:'',ativ:'Internet',e:0,t:0,m:[497,497,497,null,null,null,null,null,null,null,null,null]},
+  {name:'TELECOMUNICAÇÕES BRASÍLIA - ITABUNA',proc:'',ativ:'Internet',e:0,t:0,m:[595,595,595,null,null,null,null,null,null,null,null,null]},
+  {name:'PRIME CONSULTORIA',proc:'',ativ:'Abastecimento frota',e:558165.58,t:42326.62,m:[32192.81,33592.56,0,null,null,null,null,null,null,null,null,null]},
+  {name:'BAHIA CESTAS',proc:'',ativ:'Materiais de expediente',e:69740.12,t:2789.60,m:[0,0,6000,null,null,null,null,null,null,null,null,null]},
+  {name:'Concessionária RENAULT (finalizado)',proc:'',ativ:'Revisão',e:9308.08,t:9308.08,m:[0,0,0,null,null,null,null,null,null,null,null,null]},
+];
+
+// ── ESTADO ────────────────────────────────────────────────────────────────────
+const MONTHS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+const MF = ['Jan2026','Fev2026','Mar2026','Abr2026','Mai2026','Jun2026','Jul2026','Ago2026','Set2026','Out2026','Nov2026','Dez2026'];
+const LS_KEY = 'monCustosData_v2';
+const LS_CFG  = 'monCustosCfg';
+
+let rows = [], selId = null, chartInst = null, nid = 1, hasUnsaved = false;
+let spConnected = false, msalApp = null, graphToken = null, siteId = null, listId = null;
+
+// ── FORMATO ───────────────────────────────────────────────────────────────────
+const fmtR = v => (v===null||isNaN(v)) ? '—' : 'R$\u00a0'+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtK = v => { if(v===null||isNaN(v))return '—'; const a=Math.abs(v); const s=(v<0?'-':'')+'R$\u00a0'; return a>=1000000?s+(a/1000000).toFixed(1)+'M':a>=1000?s+(a/1000).toFixed(1)+'k':s+a.toFixed(0); };
+const pn = v => { const n=parseFloat(String(v||'').replace(',','.')); return isNaN(n)?null:n; };
+const esc = s => String(s||'').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+
+// ── PERSISTÊNCIA LOCAL ────────────────────────────────────────────────────────
+function loadFromStorage(){
+  const raw = localStorage.getItem(LS_KEY);
+  if(raw){
+    try{
+      const saved = JSON.parse(raw);
+      rows = saved.rows.map((r,i)=>({...r,id:i+1}));
+      nid = rows.length+1;
+      setSaveMsg('Dados carregados — última gravação: '+new Date(saved.ts).toLocaleString('pt-BR'));
+      return true;
+    }catch(e){}
+  }
+  return false;
+}
+
+function loadSeed(){
+  rows = SEED.map((s,i)=>({...s, id:i+1, _spId:null}));
+  nid = rows.length+1;
+}
+
+function saveToStorage(){
+  const ts = Date.now();
+  localStorage.setItem(LS_KEY, JSON.stringify({rows, ts}));
+  return ts;
+}
+
+async function saveData(){
+  markBtn('saving');
+  const ts = saveToStorage();
+  setUnsaved(false);
+  setSaveMsg('Salvo localmente em '+new Date(ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'}));
+  if(spConnected && siteId && listId){
+    setSaveMsg('Sincronizando com SharePoint...',true);
+    try{
+      for(const r of rows) await upsertSP(r);
+      setSaveMsg('Salvo no SharePoint e localmente — '+new Date(ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}));
+      toast('Dados salvos no SharePoint!','success');
+    }catch(e){
+      setSaveMsg('Local salvo. Falha no SharePoint: '+e.message);
+      toast('SharePoint: '+e.message,'error');
+    }
+  } else {
+    toast('Dados salvos localmente!','success');
+  }
+  markBtn('idle');
+}
+
+// ── CÁLCULO ───────────────────────────────────────────────────────────────────
+function calc(row){
+  const f = row.e>0 ? row.e/12 : 0;
+  const filled = row.m.filter(x=>x!==null);
+  const fc = filled.length;
+  const s = filled.reduce((a,b)=>a+b,0);
+  const tgt = row.e - row.t;
+  const avg = fc>0 ? s/fc : null;
+  const proj = avg!==null ? Math.round((s + avg*(12-fc))*100)/100 : null;
+  let status='none';
+  if(proj!==null && row.e>0){
+    if(proj<=tgt) status='ok';
+    else if(proj<=tgt*1.08) status='warn';
+    else status='bad';
+  }
+  return{f,s,tgt,avg,proj,status,fc};
+}
+
+// ── TABELA ────────────────────────────────────────────────────────────────────
+function buildHeader(){
+  let h='<tr>';
+  h+=`<th class="stk" style="min-width:160px">Objeto</th>`;
+  h+=`<th style="min-width:145px">Processo</th>`;
+  h+=`<th style="min-width:180px">Atividade</th>`;
+  h+=`<th class="sep" style="min-width:96px">Custo 2025 (E)</th>`;
+  h+=`<th style="min-width:80px">Média/mês (F)</th>`;
+  MONTHS.forEach((m,i)=>h+=`<th${i===0?' class="sep"':''} style="min-width:74px">${m} 2026</th>`);
+  h+=`<th class="sep" style="min-width:90px">Total 2026 (S)</th>`;
+  h+=`<th style="min-width:90px">Meta redução (T)</th>`;
+  h+=`<th class="sep" style="min-width:90px">Meta 2026</th>`;
+  h+=`<th style="min-width:90px">Projeção 2026</th>`;
+  h+=`<th style="min-width:80px">Status</th>`;
+  h+=`<th style="min-width:36px"></th></tr>`;
+  document.getElementById('thead').innerHTML=h;
+}
+
+function rowHTML(row){
+  const c=calc(row);
+  const pc=c.status==='ok'?'#1D9E75':c.status==='warn'?'#BA7517':c.status==='bad'?'#E24B4A':'#888780';
+  const bc=c.status==='ok'?'b-ok':c.status==='warn'?'b-warn':c.status==='bad'?'b-bad':'b-none';
+  const bt=c.status==='ok'?'No caminho':c.status==='warn'?'Atenção':c.status==='bad'?'Em risco':'Sem dados';
+  const rid=row.id,sc=selId===rid?'sel':'';
+  let h=`<tr class="${sc}" id="row-${rid}" onclick="selectRow(${rid})">`;
+  h+=`<td class="stk"><input class="ni nm" value="${esc(row.name)}" onclick="event.stopPropagation()" oninput="upField(${rid},'name',this.value)" placeholder="Nome"></td>`;
+  h+=`<td><input class="ni proc" value="${esc(row.proc||'')}" onclick="event.stopPropagation()" oninput="upField(${rid},'proc',this.value)" placeholder="Nº Processo"></td>`;
+  h+=`<td><input class="ni ativ" value="${esc(row.ativ||'')}" onclick="event.stopPropagation()" oninput="upField(${rid},'ativ',this.value)" placeholder="Atividade"></td>`;
+  h+=`<td class="sep"><input class="ni wide" value="${row.e||''}" onclick="event.stopPropagation()" oninput="upE(${rid},this.value)" placeholder="0,00"></td>`;
+  h+=`<td class="comp" id="f-${rid}">${row.e>0?fmtR(c.f):'—'}</td>`;
+  row.m.forEach((v,i)=>{
+    const hv=v!==null;
+    h+=`<td${i===0?' class="sep"':''}><input class="ni${hv?' has-val':''}" id="m-${rid}-${i}" value="${v!==null?v:''}" onclick="event.stopPropagation()" oninput="upM(${rid},${i},this)" placeholder="—"></td>`;
+  });
+  h+=`<td class="sep comp" id="s-${rid}">${c.fc>0?fmtR(c.s):'—'}</td>`;
+  h+=`<td><input class="ni wide" value="${row.t||''}" onclick="event.stopPropagation()" oninput="upT(${rid},this.value)" placeholder="0,00"></td>`;
+  h+=`<td class="sep comp" id="tgt-${rid}">${row.e>0&&row.t>0?fmtR(c.tgt):'—'}</td>`;
+  h+=`<td class="comp" id="proj-${rid}" style="color:${pc}">${c.proj!==null?fmtR(c.proj):'—'}</td>`;
+  h+=`<td><span class="badge ${bc}" id="badge-${rid}">${bt}</span></td>`;
+  h+=`<td><button class="xbtn" onclick="event.stopPropagation();delRow(${rid})">✕</button></td>`;
+  return h+'</tr>';
+}
+
+function renderTable(){
+  document.getElementById('tbody').innerHTML=rows.map(rowHTML).join('');
+}
+
+function refreshCells(id){
+  const row=rows.find(r=>r.id===id);if(!row)return;
+  const c=calc(row);
+  const pc=c.status==='ok'?'#1D9E75':c.status==='warn'?'#BA7517':c.status==='bad'?'#E24B4A':'#888780';
+  const bc=c.status==='ok'?'b-ok':c.status==='warn'?'b-warn':c.status==='bad'?'b-bad':'b-none';
+  const bt=c.status==='ok'?'No caminho':c.status==='warn'?'Atenção':c.status==='bad'?'Em risco':'Sem dados';
+  const g=id=>document.getElementById(id);
+  if(g(`f-${id}`))   g(`f-${id}`).textContent=row.e>0?fmtR(c.f):'—';
+  if(g(`s-${id}`))   g(`s-${id}`).textContent=c.fc>0?fmtR(c.s):'—';
+  if(g(`tgt-${id}`)) g(`tgt-${id}`).textContent=row.e>0&&row.t>0?fmtR(c.tgt):'—';
+  const pe=g(`proj-${id}`);if(pe){pe.textContent=c.proj!==null?fmtR(c.proj):'—';pe.style.color=pc;}
+  const be=g(`badge-${id}`);if(be){be.className=`badge ${bc}`;be.textContent=bt;}
+  updateMetrics();
+  if(selId===id)updateChart(row);
+}
+
+// ── UPDATE FIELDS ─────────────────────────────────────────────────────────────
+function markChanged(id){setUnsaved(true);}
+function upField(id,key,v){const r=rows.find(x=>x.id===id);if(r){r[key]=v;markChanged(id);if(selId===id&&key==='name')document.getElementById('cp-title').textContent=v||'Sem nome';}}
+function upE(id,v){const r=rows.find(x=>x.id===id);if(r){r.e=pn(v)||0;markChanged(id);refreshCells(id);}}
+function upT(id,v){const r=rows.find(x=>x.id===id);if(r){r.t=pn(v)||0;markChanged(id);refreshCells(id);}}
+function upM(id,i,el){
+  const r=rows.find(x=>x.id===id);if(!r)return;
+  const v=el.value.trim();r.m[i]=v===''?null:(pn(v)!==null?pn(v):null);
+  el.classList.toggle('has-val',r.m[i]!==null);
+  markChanged(id);refreshCells(id);
+}
+
+// ── ADD / DELETE ──────────────────────────────────────────────────────────────
+function addRow(){
+  const row={id:nid++,_spId:null,name:'',proc:'',ativ:'',e:0,t:0,m:Array(12).fill(null)};
+  rows.push(row);
+  document.getElementById('tbody').insertAdjacentHTML('beforeend',rowHTML(row));
+  updateMetrics();setUnsaved(true);
+}
+
+function delRow(id){
+  if(!confirm('Excluir esta linha?'))return;
+  rows=rows.filter(r=>r.id!==id);
+  document.getElementById(`row-${id}`)?.remove();
+  if(selId===id){selId=null;document.getElementById('cp').style.display='none';}
+  updateMetrics();setUnsaved(true);
+}
+
+// ── FILTER / EXPAND ───────────────────────────────────────────────────────────
+function filterRows(q){
+  const trs=document.querySelectorAll('#tbody tr');
+  trs.forEach(tr=>{
+    const name=tr.querySelector('.ni.nm')?.value||'';
+    tr.style.display=!q||name.toLowerCase().includes(q.toLowerCase())?'':'none';
+  });
+}
+function expandAll(){document.querySelectorAll('#tbody tr').forEach(tr=>tr.style.display='');}
+function collapseGroups(){filterRows('');}
+
+// ── METRICS ───────────────────────────────────────────────────────────────────
+function updateMetrics(){
+  const all=rows.map(r=>({r,c:calc(r)}));
+  const t25=rows.reduce((a,r)=>a+(r.e||0),0);
+  const tRed=rows.reduce((a,r)=>a+(r.t||0),0);
+  const tgt=t25-tRed;
+  const projs=all.filter(x=>x.c.proj!==null).map(x=>x.c.proj);
+  const tProj=projs.length?projs.reduce((a,b)=>a+b,0):null;
+  const ok=all.filter(x=>x.c.status==='ok').length;
+  const warn=all.filter(x=>x.c.status==='warn').length;
+  const bad=all.filter(x=>x.c.status==='bad').length;
+  const diff=tProj!==null&&tgt>0?tProj-tgt:null;
+  const diffTxt=diff===null?'Aguardando dados':diff<=0?`Economia: ${fmtK(Math.abs(diff))}`:`Excesso: ${fmtK(diff)}`;
+  const diffColor=diff===null?'#888780':diff<=0?'#0F6E56':'#A32D2D';
+  document.getElementById('metrics').innerHTML=`
+    <div class="mc"><div class="mc-lbl">Custo total 2025</div><div class="mc-val">${fmtK(t25)}</div><div class="mc-sub">${rows.length} serviços</div></div>
+    <div class="mc"><div class="mc-lbl">Meta de economia total</div><div class="mc-val">${fmtK(tRed)}</div><div class="mc-sub">Meta 2026: ${fmtK(tgt)}</div></div>
+    <div class="mc"><div class="mc-lbl">Projeção total 2026</div><div class="mc-val">${tProj!==null?fmtK(tProj):'—'}</div><div class="mc-sub" style="color:${diffColor}">${diffTxt}</div></div>
+    <div class="mc"><div class="mc-lbl">Serviços no caminho</div><div class="mc-val">${ok} / ${rows.length}</div><div class="mc-sub">${warn} atenção · ${bad} em risco</div></div>
+    <div class="mc"><div class="mc-lbl">Meses preenchidos (mais recente)</div><div class="mc-val">${maxFilledMonth()}</div><div class="mc-sub">de 12 meses</div></div>`;
+}
+
+function maxFilledMonth(){
+  let max=0;
+  rows.forEach(r=>{let fc=0;r.m.forEach(v=>{if(v!==null)fc++;});if(fc>max)max=fc;});
+  return max;
+}
+
+// ── CHART ─────────────────────────────────────────────────────────────────────
+function selectRow(id){
+  document.getElementById(`row-${selId}`)?.classList.remove('sel');
+  if(selId===id){selId=null;document.getElementById('cp').style.display='none';return;}
+  selId=id;
+  document.getElementById(`row-${id}`)?.classList.add('sel');
+  const row=rows.find(r=>r.id===id);
+  if(row){document.getElementById('cp').style.display='block';updateChart(row);document.getElementById('cp').scrollIntoView({behavior:'smooth',block:'nearest'});}
+}
+
+function closeChart(){document.getElementById(`row-${selId}`)?.classList.remove('sel');selId=null;document.getElementById('cp').style.display='none';}
+
+function updateChart(row){
+  const c=calc(row);
+  const mTgt=row.e>0&&row.t>0?(row.e-row.t)/12:null;
+  document.getElementById('cp-title').textContent=row.name||'Sem nome';
+  document.getElementById('cp-sub').textContent=(row.ativ?row.ativ+' · ':'')+c.fc+' mês(es) preenchido(s)'+(c.proj!==null&&row.e>0?' · proj. '+fmtK(c.proj):'');
+  const diff=c.proj!==null&&row.e>0?c.proj-(row.e-row.t):null;
+  const diffColor=diff===null?'#2C2C2A':diff<=0?'#0F6E56':'#A32D2D';
+  document.getElementById('cp-stats').innerHTML=[
+    {l:'Custo total 2025',v:fmtR(row.e),c:'#2C2C2A'},
+    {l:'Meta de economia (T)',v:row.t>0?fmtR(row.t):'—',c:'#2C2C2A'},
+    {l:'Meta anual 2026',v:row.e>0&&row.t>0?fmtR(row.e-row.t):'—',c:'#0F6E56'},
+    {l:'Projeção 2026',v:c.proj!==null?fmtR(c.proj):'—',c:diffColor},
+  ].map(s=>`<div class="cs"><div class="cs-lbl">${s.l}</div><div class="cs-val" style="color:${s.c}">${s.v}</div></div>`).join('');
+  const barData=row.m.map(v=>v!==null?v:(c.avg!==null?Math.round(c.avg*100)/100:null));
+  const bgColors=row.m.map(v=>v!==null?'#378ADD':'rgba(55,138,221,0.32)');
+  const bdColors=row.m.map(v=>v!==null?'#378ADD':'rgba(55,138,221,0.6)');
+  const bdWidths=row.m.map(v=>v!==null?0:1);
+  if(chartInst){chartInst.destroy();chartInst=null;}
+  chartInst=new Chart(document.getElementById('trendChart').getContext('2d'),{
+    type:'bar',
+    data:{labels:MONTHS,datasets:[
+      {label:'2026',data:barData,backgroundColor:bgColors,borderColor:bdColors,borderWidth:bdWidths,borderRadius:3,order:2},
+      {label:'Média 2025',data:Array(12).fill(row.e>0?Math.round(row.e/12*100)/100:null),type:'line',borderColor:'#888780',borderDash:[5,4],borderWidth:1.5,pointRadius:0,fill:false,order:1},
+      ...(mTgt!==null?[{label:'Meta',data:Array(12).fill(Math.round(mTgt*100)/100),type:'line',borderColor:'#1D9E75',borderDash:[5,4],borderWidth:1.5,pointRadius:0,fill:false,order:0}]:[])
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>' '+ctx.dataset.label+': '+(ctx.raw!==null?fmtR(ctx.raw):'—')}}},
+      scales:{
+        x:{ticks:{color:'#888780',font:{size:10},maxRotation:0,autoSkip:false},grid:{color:'rgba(0,0,0,0.06)'}},
+        y:{ticks:{color:'#888780',font:{size:10},callback:v=>'R$\u00a0'+(Math.abs(v)>=1000000?(v/1000000).toFixed(1)+'M':Math.abs(v)>=1000?(v/1000).toFixed(0)+'k':v.toFixed(0))},grid:{color:'rgba(0,0,0,0.06)'}}
+      }
+    }
+  });
+}
+
+// ── UI HELPERS ────────────────────────────────────────────────────────────────
+function setUnsaved(v){
+  hasUnsaved=v;
+  document.getElementById('unsavedDot').style.display=v?'':'none';
+  if(v)setSaveMsg('Alterações não salvas — clique em Salvar',false,true);
+}
+
+function setSaveMsg(txt,loading,warn){
+  const el=document.getElementById('saveMsg');
+  el.textContent=txt;
+  el.style.color=warn?'#BA7517':loading?'#5F5E5A':'#1D9E75';
+}
+
+function markBtn(state){
+  const b=document.getElementById('btnSave');
+  if(state==='saving'){b.classList.add('saving');b.textContent='Salvando...';}
+  else{b.classList.remove('saving');b.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Salvar';}
+}
+
+function toast(msg,type='info',dur=3500){
+  const el=document.getElementById('toast');
+  el.textContent=msg;el.className='';el.classList.add('show',type);
+  setTimeout(()=>el.classList.remove('show'),dur);
+}
+
+function setStatus(type,txt){
+  document.getElementById('statusDot').className=type;
+  document.getElementById('statusTxt').textContent=txt;
+}
+
+// ── SHAREPOINT ────────────────────────────────────────────────────────────────
+const lsCfg = JSON.parse(localStorage.getItem(LS_CFG)||'{}');
+const CFG = {...CONFIG,...lsCfg};
+
+function initMsal(){
+  if(!CFG.clientId||CFG.clientId.includes('COLE'))return false;
+  msalApp=new msal.PublicClientApplication({
+    auth:{clientId:CFG.clientId,authority:`https://login.microsoftonline.com/${CFG.tenantId}`,redirectUri:window.location.href.split('?')[0]},
+    cache:{cacheLocation:'localStorage',storeAuthStateInCookie:false}
+  });
+  return true;
+}
+
+async function getToken(){
+  const accs=msalApp.getAllAccounts();if(!accs.length)return null;
+  const r=await msalApp.acquireTokenSilent({scopes:['Sites.ReadWrite.All'],account:accs[0]}).catch(async()=>msalApp.acquireTokenPopup({scopes:['Sites.ReadWrite.All'],account:accs[0]}));
+  return r.accessToken;
+}
+
+async function graph(method,path,body){
+  graphToken=await getToken();
+  const res=await fetch('https://graph.microsoft.com/v1.0'+path,{method,headers:{Authorization:'Bearer '+graphToken,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  if(!res.ok){const t=await res.text();throw new Error(res.status+': '+t);}
+  if(res.status===204)return null;return res.json();
+}
+
+function buildFields(row){
+  const f={Title:row.name||'Sem nome',Processo:row.proc||'',Atividade:row.ativ||'',Custo2025:row.e||0,MetaReducao:row.t||0};
+  MF.forEach((k,i)=>{f[k]=row.m[i]!==null?row.m[i]:null;});
+  return f;
+}
+
+async function upsertSP(row){
+  if(row._spId){
+    await graph('PATCH',`/sites/${siteId}/lists/${listId}/items/${row._spId}/fields`,buildFields(row));
+  } else {
+    const res=await graph('POST',`/sites/${siteId}/lists/${listId}/items`,{fields:buildFields(row)});
+    row._spId=res.id;
+  }
+}
+
+async function toggleSP(){
+  if(spConnected){signOut();return;}
+  if(!initMsal()){openCfg();return;}
+  setStatus('loading','Conectando...');
+  try{
+    const r=await msalApp.loginPopup({scopes:['Sites.ReadWrite.All','User.Read']});
+    graphToken=r.accessToken;
+    const url=new URL(CFG.siteUrl);
+    const data=await graph('GET',`/sites/${url.hostname}:${url.pathname}`);
+    siteId=data.id;
+    const lists=await graph('GET',`/sites/${siteId}/lists?$filter=displayName eq '${CFG.listName}'`);
+    if(!lists.value.length)throw new Error(`Lista "${CFG.listName}" não encontrada.`);
+    listId=lists.value[0].id;
+    spConnected=true;
+    setStatus('ok','SharePoint conectado');
+    document.getElementById('btnSP').textContent='SharePoint ✓';
+    document.getElementById('btnSP').classList.add('connected');
+    toast('Conectado ao SharePoint!','success');
+  }catch(e){setStatus('err',e.message);toast('Erro: '+e.message,'error');}
+}
+
+function signOut(){
+  msalApp?.logoutPopup();spConnected=false;siteId=null;listId=null;
+  setStatus('','Modo offline');
+  document.getElementById('btnSP').textContent='Conectar ao SharePoint';
+  document.getElementById('btnSP').classList.remove('connected');
+}
+
+// ── CONFIG ────────────────────────────────────────────────────────────────────
+function openCfg(){
+  document.getElementById('cfg-clientId').value=CFG.clientId||'';
+  document.getElementById('cfg-tenantId').value=CFG.tenantId||'';
+  document.getElementById('cfg-siteUrl').value=CFG.siteUrl||'';
+  document.getElementById('cfg-listName').value=CFG.listName||'MonitoramentoCustos';
+  document.getElementById('cfgOverlay').classList.add('open');
+}
+function closeCfg(){document.getElementById('cfgOverlay').classList.remove('open');}
+function saveCfgAndConnect(){
+  const cfg={clientId:document.getElementById('cfg-clientId').value.trim(),tenantId:document.getElementById('cfg-tenantId').value.trim(),siteUrl:document.getElementById('cfg-siteUrl').value.trim(),listName:document.getElementById('cfg-listName').value.trim()||'MonitoramentoCustos'};
+  localStorage.setItem(LS_CFG,JSON.stringify(cfg));Object.assign(CFG,cfg);closeCfg();toggleSP();
+}
+
+// ── AVISO DE SAÍDA ────────────────────────────────────────────────────────────
+window.addEventListener('beforeunload',e=>{if(hasUnsaved){e.preventDefault();e.returnValue='';}});
+
+// ── INIT ──────────────────────────────────────────────────────────────────────
+buildHeader();
+const loaded = loadFromStorage();
+if(!loaded) loadSeed();
+renderTable();
+updateMetrics();
+if(!loaded){setSaveMsg('Dados carregados do CSV — clique em Salvar para gravar',false,true);setUnsaved(true);}
+if(initMsal()){const accs=msalApp.getAllAccounts();if(accs.length)toggleSP();}
+</script>
+</body>
+</html>
